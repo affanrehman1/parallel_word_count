@@ -1,8 +1,4 @@
-# ============================================
-# Parallel Word Count - .gitignore
-# ============================================
-
-# --- Build Artifacts ---
+# Build artifacts
 *.o
 *.obj
 *.exe
@@ -13,38 +9,31 @@
 build/
 bin/
 
-# --- Compiled Executables ---
+# Binaries
 word_count_seq
 word_count_mpi
 
-# --- Dataset Files (too large for git) ---
-data/*.txt
-data/*.xml
-data/*.bz2
-data/*.gz
-data/*.zip
-data/*.csv
+# Datasets
+data/*
 !data/.gitkeep
 
-# --- Results (regeneratable) ---
-results/*.csv
-results/*.png
-results/*.log
+# Results
+results/*
 !results/.gitkeep
 
-# --- OS Files ---
+# Local developer notes
+.project_context.md
+.viva_prep.md
+
+# System / IDE
 .DS_Store
 Thumbs.db
-desktop.ini
-
-# --- Editor / IDE ---
 .vscode/
 .idea/
 *.swp
 *.swo
-*~
 
-# --- Python ---
+# Python
 __pycache__/
 *.pyc
 .venv/
