@@ -49,10 +49,10 @@ $(MPI_DIR)/%.o: $(MPI_DIR)/%.c
 	$(MPICC) $(CFLAGS) -I$(COMMON_DIR) -c -o $@ $<
 
 test_seq: $(SEQ_BIN)
-	./$(SEQ_BIN) $(DATA_DIR)/sample.txt
+	./$(SEQ_BIN) $(DATA_DIR)/sample.txt results/sample_seq.csv 10
 
 test_mpi: $(MPI_BIN)
-	mpirun -np 4 ./$(MPI_BIN) $(DATA_DIR)/sample.txt
+	mpirun -np 4 ./$(MPI_BIN) $(DATA_DIR)/sample.txt results/sample_mpi.csv 10
 
 clean:
 	rm -f $(COMMON_DIR)/*.o $(SEQ_DIR)/*.o $(MPI_DIR)/*.o $(SEQ_BIN) $(MPI_BIN) $(TEST_BIN) $(TEST_BIN).exe
