@@ -50,7 +50,6 @@ static int hashmap_resize(hashmap_t *map, size_t new_capacity) {
     hashmap_entry_t *new_entries = (hashmap_entry_t *)calloc(new_capacity, sizeof(hashmap_entry_t));
     if (!new_entries) return 0;
 
-    /* Rehash active entries into new bucket array */
     for (size_t i = 0; i < map->capacity; i++) {
         if (map->entries[i].word) {
             uint64_t hash = hash_string(map->entries[i].word);
@@ -73,7 +72,6 @@ static int hashmap_resize(hashmap_t *map, size_t new_capacity) {
 int hashmap_add(hashmap_t *map, const char *word, uint64_t count) {
     if (!map || !word || count == 0) return 0;
 
-    /* Resize when load factor exceeds threshold */
     if ((map->size + 1) * LOAD_FACTOR_DEN > map->capacity * LOAD_FACTOR_NUM) {
         if (!hashmap_resize(map, map->capacity * 2)) {
             return 0;
@@ -83,7 +81,6 @@ int hashmap_add(hashmap_t *map, const char *word, uint64_t count) {
     uint64_t hash = hash_string(word);
     size_t idx = (size_t)(hash % map->capacity);
 
-    /* Linear probe for matching key or empty slot */
     while (map->entries[idx].word != NULL) {
         if (strcmp(map->entries[idx].word, word) == 0) {
             map->entries[idx].count += count;
@@ -120,4 +117,41 @@ hashmap_entry_t *hashmap_get(const hashmap_t *map, const char *word) {
     }
 
     return NULL;
+}
+
+hashmap_entry_t *hashmap_collect_entries(const hashmap_t *map, size_t *out_count) {
+    if (!map || map->size == 0) {
+        *out_count = 0;
+        return NULL;
+    }
+
+    hashmap_entry_t *list = (hashmap_entry_t *)malloc(map->size * sizeof(hashmap_entry_t));
+    if (!list) return NULL;
+
+    size_t count = 0;
+    for (size_t i = 0; i < map->capacity; i++) {
+        if (map->entries[i].word != NULL) {
+            list[count++] = map->entries[i];
+        }
+    }
+
+    *out_count = count;
+    return list;
+}
+
+static int compare_entries(const void *a, const void *b) {
+    const hashmap_entry_t *entry_a = (const hashmap_entry_t *)a;
+    const hashmap_entry_t *entry_b = (const hashmap_entry_t *)b;
+
+    /* Primary key: count descending */
+    if (entry_a->count < entry_b->count) return 1;
+    if (entry_a->count > entry_b->count) return -1;
+
+    /* Secondary key: word ascending */
+    return strcmp(entry_a->word, entry_b->word);
+}
+
+void hashmap_sort_entries(hashmap_entry_t *entries, size_t count) {
+    if (!entries || count < 2) return;
+    qsort(entries, count, sizeof(hashmap_entry_t), compare_entries);
 }
