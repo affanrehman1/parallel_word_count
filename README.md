@@ -37,6 +37,7 @@ Requires: GCC, MPI (MPICH/OpenMPI), Python 3, Make
 make all       # Build both versions
 make seq       # Sequential only
 make mpi       # MPI only
+make test      # Run unit test suite
 ```
 
 ## Usage
