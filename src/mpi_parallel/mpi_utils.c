@@ -1,6 +1,8 @@
 #include "mpi_utils.h"
 #include "../common/tokenizer.h"
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 
 size_t get_file_size(const char *filepath) {
@@ -44,28 +46,31 @@ size_t adjust_chunk_boundaries(FILE *fp, size_t total_file_size, int rank, int n
     size_t start = range.start_byte;
     size_t end = range.end_byte;
 
-    /* Rank 0 starts at byte 0; higher ranks skip partial word from preceding chunk */
+    /* Advance start past any word that straddles the boundary */
     if (rank > 0 && start < total_file_size) {
         fseek(fp, (long)(start - 1), SEEK_SET);
-        int prev_char = fgetc(fp);
-        int curr_char = fgetc(fp);
+        int prev_c = fgetc(fp);
+        int curr_c = fgetc(fp);
 
-        if (is_word_char((char)prev_char) && is_word_char((char)curr_char)) {
-            /* Sits mid-word; advance until first delimiter */
-            while (curr_char != EOF && is_word_char((char)curr_char) && start < total_file_size) {
+        if (is_word_char((char)prev_c) && is_word_char((char)curr_c)) {
+            while (curr_c != EOF && is_word_char((char)curr_c) && start < total_file_size) {
                 start++;
-                curr_char = fgetc(fp);
+                curr_c = fgetc(fp);
             }
         }
     }
 
-    /* Extend end boundary to capture full final word */
+    /* Extend end only if nominal end cuts a word in half */
     if (rank < num_procs - 1 && end < total_file_size) {
-        fseek(fp, (long)end, SEEK_SET);
-        int c = fgetc(fp);
-        while (c != EOF && is_word_char((char)c)) {
-            end++;
-            c = fgetc(fp);
+        fseek(fp, (long)(end - 1), SEEK_SET);
+        int prev_c = fgetc(fp);
+        int curr_c = fgetc(fp);
+
+        if (is_word_char((char)prev_c) && is_word_char((char)curr_c)) {
+            while (curr_c != EOF && is_word_char((char)curr_c) && end < total_file_size) {
+                end++;
+                curr_c = fgetc(fp);
+            }
         }
     }
 
@@ -78,4 +83,43 @@ size_t adjust_chunk_boundaries(FILE *fp, size_t total_file_size, int rank, int n
     *adjusted_start = start;
     *adjusted_end = end;
     return end - start;
+}
+
+uint64_t process_local_chunk(FILE *fp, size_t start_offset, size_t end_offset, hashmap_t *map) {
+    if (!fp || !map || start_offset >= end_offset) {
+        return 0;
+    }
+
+    size_t total_bytes_to_read = end_offset - start_offset;
+    size_t bytes_remaining = total_bytes_to_read;
+    uint64_t local_words = 0;
+
+    fseek(fp, (long)start_offset, SEEK_SET);
+
+    size_t buf_capacity = (MPI_READ_BUFFER_SIZE < bytes_remaining) ? MPI_READ_BUFFER_SIZE : bytes_remaining;
+    char *buffer = (char *)malloc(buf_capacity + 1);
+    if (!buffer) return 0;
+
+    char word[MAX_WORD_LEN];
+
+    while (bytes_remaining > 0) {
+        size_t to_read = (bytes_remaining < buf_capacity) ? bytes_remaining : buf_capacity;
+        size_t bytes_read = fread(buffer, 1, to_read, fp);
+        if (bytes_read == 0) break;
+
+        buffer[bytes_read] = '\0';
+
+        tokenizer_t tok;
+        tokenizer_init(&tok, buffer, bytes_read);
+
+        while (tokenizer_next(&tok, word)) {
+            hashmap_increment(map, word);
+            local_words++;
+        }
+
+        bytes_remaining -= bytes_read;
+    }
+
+    free(buffer);
+    return local_words;
 }

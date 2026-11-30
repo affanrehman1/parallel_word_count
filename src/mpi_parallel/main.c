@@ -44,21 +44,39 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    file_range_t raw_range = calculate_file_range(file_size, rank, num_procs);
     size_t adj_start = 0;
     size_t adj_end = 0;
     size_t adj_bytes = adjust_chunk_boundaries(fp, file_size, rank, num_procs, &adj_start, &adj_end);
 
-    printf("[Rank %d] Raw: [%zu, %zu) -> Adjusted: [%zu, %zu) (%zu bytes)\n",
-           rank, raw_range.start_byte, raw_range.end_byte, adj_start, adj_end, adj_bytes);
-
-    fclose(fp);
-    MPI_Barrier(MPI_COMM_WORLD);
-
-    if (rank == 0) {
-        printf("\nBoundary resolution completed across %d processes.\n", num_procs);
+    hashmap_t *local_map = hashmap_create(16384);
+    if (!local_map) {
+        fprintf(stderr, "[Rank %d] Error: failed to allocate local hashmap\n", rank);
+        fclose(fp);
+        MPI_Finalize();
+        return 1;
     }
 
+    double local_start_time = MPI_Wtime();
+    uint64_t local_words = process_local_chunk(fp, adj_start, adj_end, local_map);
+    double local_elapsed = MPI_Wtime() - local_start_time;
+
+    fclose(fp);
+
+    printf("[Rank %d/%d] Chunk: [%zu, %zu) (%zu bytes) -> Local Words: %llu, Unique Words: %zu, Time: %.4fs\n",
+           rank, num_procs, adj_start, adj_end, adj_bytes,
+           (unsigned long long)local_words, local_map->size, local_elapsed);
+
+    /* Sum total words across all processes using MPI_Reduce to verify total count */
+    unsigned long long global_total_words = 0;
+    unsigned long long local_words_ull = (unsigned long long)local_words;
+    MPI_Reduce(&local_words_ull, &global_total_words, 1, MPI_UNSIGNED_LONG_LONG, MPI_SUM, 0, MPI_COMM_WORLD);
+
+    if (rank == 0) {
+        printf("\nParallel Word Processing Summary:\n");
+        printf("  Total words processed across all ranks: %llu\n", global_total_words);
+    }
+
+    hashmap_destroy(local_map);
     MPI_Finalize();
     return 0;
 }
