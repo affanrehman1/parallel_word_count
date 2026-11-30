@@ -7,6 +7,7 @@ SRC_DIR      = src
 COMMON_DIR   = $(SRC_DIR)/common
 SEQ_DIR      = $(SRC_DIR)/sequential
 MPI_DIR      = $(SRC_DIR)/mpi_parallel
+TEST_DIR     = tests
 DATA_DIR     = data
 
 COMMON_SRC   = $(wildcard $(COMMON_DIR)/*.c)
@@ -18,8 +19,9 @@ MPI_OBJ      = $(MPI_SRC:.c=.o)
 
 SEQ_BIN      = word_count_seq
 MPI_BIN      = word_count_mpi
+TEST_BIN     = $(TEST_DIR)/test_common
 
-.PHONY: all seq mpi clean test_seq test_mpi
+.PHONY: all seq mpi clean test_seq test_mpi test
 
 all: seq mpi
 
@@ -30,6 +32,12 @@ $(SEQ_BIN): $(SEQ_OBJ) $(COMMON_OBJ)
 mpi: $(MPI_BIN)
 $(MPI_BIN): $(MPI_OBJ) $(COMMON_OBJ)
 	$(MPICC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+
+test: $(TEST_BIN)
+	./$(TEST_BIN)
+
+$(TEST_BIN): $(TEST_DIR)/test_common.c $(COMMON_OBJ)
+	$(CC) $(CFLAGS) -I$(COMMON_DIR) -o $@ $^ $(LDFLAGS)
 
 $(COMMON_DIR)/%.o: $(COMMON_DIR)/%.c
 	$(CC) $(CFLAGS) -c -o $@ $<
@@ -47,4 +55,4 @@ test_mpi: $(MPI_BIN)
 	mpirun -np 4 ./$(MPI_BIN) $(DATA_DIR)/sample.txt
 
 clean:
-	rm -f $(COMMON_DIR)/*.o $(SEQ_DIR)/*.o $(MPI_DIR)/*.o $(SEQ_BIN) $(MPI_BIN)
+	rm -f $(COMMON_DIR)/*.o $(SEQ_DIR)/*.o $(MPI_DIR)/*.o $(SEQ_BIN) $(MPI_BIN) $(TEST_BIN) $(TEST_BIN).exe

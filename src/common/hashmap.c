@@ -50,6 +50,7 @@ static int hashmap_resize(hashmap_t *map, size_t new_capacity) {
     hashmap_entry_t *new_entries = (hashmap_entry_t *)calloc(new_capacity, sizeof(hashmap_entry_t));
     if (!new_entries) return 0;
 
+    /* Rehash active entries into new bucket array */
     for (size_t i = 0; i < map->capacity; i++) {
         if (map->entries[i].word) {
             uint64_t hash = hash_string(map->entries[i].word);
@@ -72,7 +73,7 @@ static int hashmap_resize(hashmap_t *map, size_t new_capacity) {
 int hashmap_add(hashmap_t *map, const char *word, uint64_t count) {
     if (!map || !word || count == 0) return 0;
 
-    /* Maintain load factor <= 0.7 */
+    /* Resize when load factor exceeds threshold */
     if ((map->size + 1) * LOAD_FACTOR_DEN > map->capacity * LOAD_FACTOR_NUM) {
         if (!hashmap_resize(map, map->capacity * 2)) {
             return 0;
@@ -82,6 +83,7 @@ int hashmap_add(hashmap_t *map, const char *word, uint64_t count) {
     uint64_t hash = hash_string(word);
     size_t idx = (size_t)(hash % map->capacity);
 
+    /* Linear probe for matching key or empty slot */
     while (map->entries[idx].word != NULL) {
         if (strcmp(map->entries[idx].word, word) == 0) {
             map->entries[idx].count += count;

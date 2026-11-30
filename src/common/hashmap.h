@@ -18,15 +18,16 @@ typedef struct {
 hashmap_t *hashmap_create(size_t initial_capacity);
 void hashmap_destroy(hashmap_t *map);
 
-/* Increments word count by 1 if present; inserts with count=1 otherwise */
+/* Increment count for word by 1 (insert if not present) */
 int hashmap_increment(hashmap_t *map, const char *word);
 
-/* Increments word count by a specified delta (used when merging counts in MPI) */
+/* Add delta to word count (used for distributed reduction) */
 int hashmap_add(hashmap_t *map, const char *word, uint64_t count);
 
-/* Returns pointer to entry, or NULL if not found */
+/* Lookup entry by word; returns NULL if not found */
 hashmap_entry_t *hashmap_get(const hashmap_t *map, const char *word);
 
+/* FNV-1a 64-bit string hash */
 uint64_t hash_string(const char *str);
 
 #endif /* HASHMAP_H */
