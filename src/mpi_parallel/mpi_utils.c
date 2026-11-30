@@ -100,23 +100,52 @@ uint64_t process_local_chunk(FILE *fp, size_t start_offset, size_t end_offset, h
     if (!buffer) return 0;
 
     char word[MAX_WORD_LEN];
+    size_t leftover_len = 0;
 
-    while (bytes_remaining > 0) {
-        size_t to_read = (bytes_remaining < buf_capacity) ? bytes_remaining : buf_capacity;
-        size_t bytes_read = fread(buffer, 1, to_read, fp);
-        if (bytes_read == 0) break;
+    while (bytes_remaining > 0 || leftover_len > 0) {
+        size_t space = buf_capacity - leftover_len;
+        size_t to_read = (bytes_remaining < space) ? bytes_remaining : space;
+        size_t bytes_read = 0;
 
-        buffer[bytes_read] = '\0';
+        if (to_read > 0) {
+            bytes_read = fread(buffer + leftover_len, 1, to_read, fp);
+            bytes_remaining -= bytes_read;
+        }
+
+        size_t total = leftover_len + bytes_read;
+        if (total == 0) break;
+
+        size_t valid_end = total;
+        if (bytes_remaining > 0) {
+            while (valid_end > 0 && is_word_char(buffer[valid_end - 1])) {
+                valid_end--;
+            }
+            if (valid_end == 0) {
+                valid_end = total;
+            }
+        }
 
         tokenizer_t tok;
-        tokenizer_init(&tok, buffer, bytes_read);
+        tokenizer_init(&tok, buffer, valid_end);
 
         while (tokenizer_next(&tok, word)) {
             hashmap_increment(map, word);
             local_words++;
         }
 
-        bytes_remaining -= bytes_read;
+        if (bytes_remaining > 0) {
+            size_t leftover = total - valid_end;
+            if (leftover > 0) {
+                memmove(buffer, buffer + valid_end, leftover);
+            }
+            leftover_len = leftover;
+        } else {
+            leftover_len = 0;
+        }
+
+        if (bytes_read == 0 && bytes_remaining > 0) {
+            break;
+        }
     }
 
     free(buffer);
