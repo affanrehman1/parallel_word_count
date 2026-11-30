@@ -26,12 +26,8 @@ int main(int argc, char *argv[]) {
 
     if (rank == 0) {
         file_size = get_file_size(filepath);
-        if (file_size == 0) {
-            fprintf(stderr, "Error: file '%s' is empty or inaccessible\n", filepath);
-        }
     }
 
-    /* Broadcast file size to all ranks */
     unsigned long long fs_broadcast = (unsigned long long)file_size;
     MPI_Bcast(&fs_broadcast, 1, MPI_UNSIGNED_LONG_LONG, 0, MPI_COMM_WORLD);
     file_size = (size_t)fs_broadcast;
@@ -41,15 +37,26 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    /* Calculate non-overlapping byte range for this rank */
-    file_range_t range = calculate_file_range(file_size, rank, num_procs);
+    FILE *fp = fopen(filepath, "rb");
+    if (!fp) {
+        fprintf(stderr, "[Rank %d] Error: cannot open '%s'\n", rank, filepath);
+        MPI_Finalize();
+        return 1;
+    }
 
-    printf("[Rank %d/%d] Byte Range: [%zu, %zu) -> Chunk Size: %zu bytes\n",
-           rank, num_procs, range.start_byte, range.end_byte, range.chunk_bytes);
+    file_range_t raw_range = calculate_file_range(file_size, rank, num_procs);
+    size_t adj_start = 0;
+    size_t adj_end = 0;
+    size_t adj_bytes = adjust_chunk_boundaries(fp, file_size, rank, num_procs, &adj_start, &adj_end);
 
+    printf("[Rank %d] Raw: [%zu, %zu) -> Adjusted: [%zu, %zu) (%zu bytes)\n",
+           rank, raw_range.start_byte, raw_range.end_byte, adj_start, adj_end, adj_bytes);
+
+    fclose(fp);
     MPI_Barrier(MPI_COMM_WORLD);
+
     if (rank == 0) {
-        printf("\nFile partitioned across %d processes successfully.\n", num_procs);
+        printf("\nBoundary resolution completed across %d processes.\n", num_procs);
     }
 
     MPI_Finalize();
