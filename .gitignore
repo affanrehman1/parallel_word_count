@@ -16,6 +16,11 @@ word_count_mpi
 # Datasets
 data/*
 !data/.gitkeep
+*.bz2
+*.gz
+*.zip
+*.tar
+*.xml
 
 # Results
 results/*
