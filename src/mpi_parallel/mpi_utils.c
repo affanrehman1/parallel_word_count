@@ -1,5 +1,6 @@
 #include "mpi_utils.h"
 #include "../common/tokenizer.h"
+#include "../common/serialize.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,7 +47,6 @@ size_t adjust_chunk_boundaries(FILE *fp, size_t total_file_size, int rank, int n
     size_t start = range.start_byte;
     size_t end = range.end_byte;
 
-    /* Advance start past any word that straddles the boundary */
     if (rank > 0 && start < total_file_size) {
         fseek(fp, (long)(start - 1), SEEK_SET);
         int prev_c = fgetc(fp);
@@ -60,7 +60,6 @@ size_t adjust_chunk_boundaries(FILE *fp, size_t total_file_size, int rank, int n
         }
     }
 
-    /* Extend end only if nominal end cuts a word in half */
     if (rank < num_procs - 1 && end < total_file_size) {
         fseek(fp, (long)(end - 1), SEEK_SET);
         int prev_c = fgetc(fp);
@@ -122,4 +121,56 @@ uint64_t process_local_chunk(FILE *fp, size_t start_offset, size_t end_offset, h
 
     free(buffer);
     return local_words;
+}
+
+int mpi_reduce_dictionaries(hashmap_t *local_map, hashmap_t *global_map, int rank, int num_procs, int root_rank) {
+    size_t local_bytes = 0;
+    size_t local_count = 0;
+    char *local_buf = hashmap_serialize(local_map, &local_bytes, &local_count);
+
+    /* Gather serialized byte lengths at root */
+    unsigned long long send_len = (unsigned long long)local_bytes;
+    unsigned long long *recv_lens = NULL;
+
+    if (rank == root_rank) {
+        recv_lens = (unsigned long long *)malloc((size_t)num_procs * sizeof(unsigned long long));
+    }
+
+    MPI_Gather(&send_len, 1, MPI_UNSIGNED_LONG_LONG,
+               recv_lens, 1, MPI_UNSIGNED_LONG_LONG,
+               root_rank, MPI_COMM_WORLD);
+
+    if (rank == root_rank) {
+        /* Merge root's own local entries first */
+        if (local_buf && local_bytes > 0) {
+            hashmap_deserialize_and_merge(global_map, local_buf, local_bytes);
+        }
+
+        /* Receive and merge dictionaries from each worker rank */
+        for (int p = 0; p < num_procs; p++) {
+            if (p == root_rank) continue;
+
+            size_t p_bytes = (size_t)recv_lens[p];
+            if (p_bytes > 0) {
+                char *recv_buf = (char *)malloc(p_bytes);
+                if (recv_buf) {
+                    MPI_Recv(recv_buf, (int)p_bytes, MPI_BYTE, p, 0, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                    hashmap_deserialize_and_merge(global_map, recv_buf, p_bytes);
+                    free(recv_buf);
+                }
+            }
+        }
+        free(recv_lens);
+    } else {
+        /* Worker rank sends serialized buffer to root */
+        if (local_bytes > 0 && local_buf) {
+            MPI_Send(local_buf, (int)local_bytes, MPI_BYTE, root_rank, 0, MPI_COMM_WORLD);
+        }
+    }
+
+    if (local_buf) {
+        free(local_buf);
+    }
+
+    return 1;
 }

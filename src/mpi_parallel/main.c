@@ -3,6 +3,7 @@
 #include <mpi.h>
 #include "../common/tokenizer.h"
 #include "../common/hashmap.h"
+#include "../common/serialize.h"
 #include "mpi_utils.h"
 
 int main(int argc, char *argv[]) {
@@ -46,7 +47,7 @@ int main(int argc, char *argv[]) {
 
     size_t adj_start = 0;
     size_t adj_end = 0;
-    size_t adj_bytes = adjust_chunk_boundaries(fp, file_size, rank, num_procs, &adj_start, &adj_end);
+    adjust_chunk_boundaries(fp, file_size, rank, num_procs, &adj_start, &adj_end);
 
     hashmap_t *local_map = hashmap_create(16384);
     if (!local_map) {
@@ -56,24 +57,36 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    double local_start_time = MPI_Wtime();
     uint64_t local_words = process_local_chunk(fp, adj_start, adj_end, local_map);
-    double local_elapsed = MPI_Wtime() - local_start_time;
-
     fclose(fp);
 
-    printf("[Rank %d/%d] Chunk: [%zu, %zu) (%zu bytes) -> Local Words: %llu, Unique Words: %zu, Time: %.4fs\n",
-           rank, num_procs, adj_start, adj_end, adj_bytes,
-           (unsigned long long)local_words, local_map->size, local_elapsed);
+    hashmap_t *global_map = NULL;
+    if (rank == 0) {
+        global_map = hashmap_create(65536);
+    }
 
-    /* Sum total words across all processes using MPI_Reduce to verify total count */
+    /* Reduce and aggregate all local hash maps into global_map at Rank 0 */
+    double reduce_start = MPI_Wtime();
+    mpi_reduce_dictionaries(local_map, global_map, rank, num_procs, 0);
+    double reduce_elapsed = MPI_Wtime() - reduce_start;
+
     unsigned long long global_total_words = 0;
     unsigned long long local_words_ull = (unsigned long long)local_words;
     MPI_Reduce(&local_words_ull, &global_total_words, 1, MPI_UNSIGNED_LONG_LONG, MPI_SUM, 0, MPI_COMM_WORLD);
 
     if (rank == 0) {
-        printf("\nParallel Word Processing Summary:\n");
-        printf("  Total words processed across all ranks: %llu\n", global_total_words);
+        printf("\nGlobal Reduction Complete:\n");
+        printf("  Total words processed across all ranks : %llu\n", global_total_words);
+        printf("  Global unique vocabulary size          : %zu\n", global_map->size);
+        printf("  Dictionary reduction communication time: %.4fs\n", reduce_elapsed);
+
+        /* Spot check top word count */
+        hashmap_entry_t *top_word = hashmap_get(global_map, "the");
+        if (top_word) {
+            printf("  Verification spot-check: 'the' count = %llu\n", (unsigned long long)top_word->count);
+        }
+
+        hashmap_destroy(global_map);
     }
 
     hashmap_destroy(local_map);
